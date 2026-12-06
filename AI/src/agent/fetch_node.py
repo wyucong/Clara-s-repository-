@@ -4,12 +4,15 @@ import ssl
 from datetime import datetime, timedelta
 from dateutil import parser as date_parser   # or use datetime.strptime
 from state import AgentState, Post
+import requests
 
 def fetch_node(state: AgentState) -> AgentState:
     """Fetch LangChain blog posts from the last 30 days."""
     # Disable SSL verification (local debugging only)
-    ssl._create_default_https_context = ssl._create_unverified_context
+    # ssl._create_default_https_context = ssl._create_unverified_context
     feed_url = "https://www.langchain.com/blog/rss.xml"
+    
+
     feed = feedparser.parse(feed_url)
 
     cutoff = datetime.utcnow() - timedelta(days=30)
@@ -40,4 +43,7 @@ def fetch_node(state: AgentState) -> AgentState:
     # Optional: sort newest first
     posts.sort(key=lambda p: p.pub_date, reverse=True)
 
-    return AgentState(posts=posts)
+    return {"posts": posts}
+
+
+
