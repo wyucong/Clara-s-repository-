@@ -1,0 +1,4 @@
+.env
+.venv/ # also ignore the virtualenv
+__pycache__/
+*.pyc
