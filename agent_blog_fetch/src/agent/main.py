@@ -20,7 +20,7 @@ initial_state = AgentState()          # all defaults: empty posts, iteration=0, 
 
 result = app.invoke(initial_state)
 brief = result["brief"]
-with open("brief_eval.html", "w") as f:
+with open("agent_blog_fetch/brief_eval.html", "w") as f:
     f.write(brief)
 
 print("Saved brief_eval.html")
