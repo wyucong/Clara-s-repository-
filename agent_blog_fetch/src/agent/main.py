@@ -19,9 +19,9 @@ load_dotenv()
 initial_state = AgentState()          # all defaults: empty posts, iteration=0, etc.
 
 result = app.invoke(initial_state)
-import json
-print(json.dumps(result, indent=2, default=str))
-print(f"Fetched & extracted {len(result['posts'])} posts\n")
-for p in result['posts'][:3]:          # preview first 3
-    print(f"- {p.title}")
-    print(f"  Why it matters: {p.why_it_matters}\n")
+brief = result["brief"]
+with open("brief_eval.html", "w") as f:
+    f.write(brief)
+
+print("Saved brief_eval.html")
+print("Current folder:", os.getcwd())   # add this to see where it went

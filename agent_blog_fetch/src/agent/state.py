@@ -9,8 +9,14 @@ class Post(BaseModel):
     key_points: Optional[List[str]] = None
     why_it_matters: Optional[str] = None
 
+class Topic(BaseModel):
+    name: str = Field(description = "short topic name, e.g. Agent Observability")
+    summary: str = Field(description = "1-2 sentence overview of this topic")
+    post_link: List[str] = Field(description="Links of posts that belong to this topic")
+
 class AgentState(BaseModel):
     posts: List[Post] = Field(default_factory=list)
+    topics: List[Topic] = Field(default_factory=list)
     brief: Optional[str] = None
     qa_scores: Optional[Dict[str, Any]] = None
     decision: Optional[str] = None

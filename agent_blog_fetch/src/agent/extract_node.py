@@ -17,9 +17,13 @@ class Extracted(BaseModel):
     why_it_matters: str = Field(description="One sentence on why this matters for latest AI tech")
 
 def extract_node(state: AgentState) -> dict:
+    feedback = state.feedback or ""
+    
     llm = init_chat_model("xai:grok-4.3", temperature=0)
     structured_llm = llm.with_structured_output(Extracted)
-
+    system_msg = "You extract key points from AI blog posts."
+    if feedback:
+        system_msg += f"\n\nPrevious feedback to address: {feedback}"
     prompt = ChatPromptTemplate.from_messages([
     ("system", "You extract key points from AI blog posts."),
     ("human", "Title: {title}\n\nDescription: {description}")
