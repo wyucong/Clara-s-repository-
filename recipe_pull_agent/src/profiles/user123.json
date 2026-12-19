@@ -1,0 +1,18 @@
+{
+  "user_id": "user_123",
+  "taste_summary": "Likes spicy food， 北方面食，有滋有味",
+  "liked": [
+  
+  ],
+  "disliked": [
+    "香菜"
+  ],
+  "cuisines": [
+    "家常菜",
+    "泰国菜"
+  ],
+  "dietary": [
+    
+  ],
+  "last_updated": "2026-12-17T02:33:53.892152"
+}
