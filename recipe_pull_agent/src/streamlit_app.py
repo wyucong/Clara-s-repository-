@@ -124,11 +124,24 @@ Rewrite the entire profile so it stays concise.
 
 # ---------- UI ----------
 st.set_page_config(page_title="Recipe Recommender", layout="wide")
+
+# Light visual polish
+st.markdown("""
+<style>
+    .block-container { padding-top: 2rem; }
+    div[data-testid="stVerticalBlock"] > div:has(div.recipe-card) {
+        background-color: #f8f9fa;
+        border-radius: 10px;
+        padding: 1rem 1.2rem;
+        margin-bottom: 0.8rem;
+        border: 1px solid #e9ecef;
+    }
+</style>
+""", unsafe_allow_html=True)
+
 st.title("Recipe Recommender")
 
-st.caption(f"App loaded at {datetime.now().strftime('%H:%M:%S')}")
-
-# Sidebar
+# Sidebar – only User ID + update button (profile hidden)
 user_id = st.sidebar.text_input("User ID", value="demo_user")
 if not user_id:
     st.warning("Please enter a User ID")
@@ -137,16 +150,9 @@ if not user_id:
 profile = load_profile(user_id)
 
 with st.sidebar:
-    st.subheader("Taste Profile")
-    st.write(profile.get("taste_summary", ""))
-    if profile.get("liked"):
-        st.write("**Liked:**", ", ".join(profile["liked"]))
-    if profile.get("disliked"):
-        st.write("**Disliked:**", ", ".join(profile["disliked"]))
-
-    if st.button("Update Taste from Interactions"):
+    if st.button("Update Taste from Interactions", use_container_width=True):
         with st.spinner("Updating taste profile..."):
-            profile = update_taste_profile(user_id)
+            update_taste_profile(user_id)
         st.success("Profile updated!")
         st.rerun()
 
@@ -155,16 +161,23 @@ st.subheader("What ingredients do you have?")
 ingredients_text = st.text_input(
     "Enter ingredients (comma separated)",
     placeholder="鸡蛋, 番茄, 土豆",
-    key="ingredient_input",
+    label_visibility="collapsed",
 )
-ingredients = [x.strip() for x in ingredients_text.split(",") if x.strip()]
+ingredients = [x.strip() for x in ingredients_text.replace("，", ",").split(",") if x.strip()]
 
-st.write("Parsed ingredients:", ingredients)
+use_llm = st.checkbox("Use AI taste review", value=True)
 
-use_llm = st.checkbox("Use AI taste review", value=False)
+col_search, col_clear = st.columns([1, 5])
+with col_search:
+    search_clicked = st.button("Find Recipes", type="primary", use_container_width=True)
+with col_clear:
+    if st.button("Clear Results"):
+        for k in ["results", "last_ingredients", "is_reviewed"]:
+            st.session_state.pop(k, None)
+        st.rerun()
 
 # Search
-if st.button("Find Recipes", type="primary"):
+if search_clicked:
     if not ingredients:
         st.warning("Please enter at least one ingredient.")
     else:
@@ -188,12 +201,6 @@ if st.button("Find Recipes", type="primary"):
         st.session_state["last_ingredients"] = ingredients
         st.rerun()
 
-# Clear
-if st.button("Clear Results"):
-    for k in ["results", "last_ingredients", "is_reviewed"]:
-        st.session_state.pop(k, None)
-    st.rerun()
-
 # Display results
 if st.session_state.get("results"):
     label = "AI Recommendations" if st.session_state.get("is_reviewed") else "Recommendations"
@@ -201,30 +208,39 @@ if st.session_state.get("results"):
 
     for i, r in enumerate(st.session_state["results"]):
         with st.container():
-            c1, c2 = st.columns([5, 1])
-            with c1:
-                st.markdown(f"**{r.get('title', 'Untitled')}**")
-                if r.get("reason"):
-                    st.info(r["reason"])
-                else:
-                    st.caption(
-                        f"Match: {r.get('match_count', '-')} · "
-                        f"Rating: {r.get('rating', 'N/A')} · "
-                        f"Cooked: {r.get('cooked_count', 0)}"
-                    )
-                url = r.get("url") or r.get("source_url")
+            st.markdown(f"**{r.get('title', 'Untitled')}**")
+
+            # Meta line
+            meta_parts = []
+            if r.get("confidence"):
+                meta_parts.append(f"{r['confidence'].title()} confidence")
+            if r.get("cook_time"):
+                meta_parts.append(r["cook_time"])
+            if r.get("rating"):
+                meta_parts.append(f"Rating {r['rating']}")
+            if meta_parts:
+                st.caption(" · ".join(meta_parts))
+
+            if r.get("reason"):
+                st.info(r["reason"])
+
+            # Buttons
+            url = r.get("url") or r.get("source_url")
+            rid = r.get("id", str(i))
+
+            b1, b2, b3 = st.columns(3)
+            with b1:
                 if url:
-                    # Log click + open link
-                    if st.button("Open Recipe", key=f"open_{r.get('id', i)}_{i}"):
-                        log_interaction(user_id, r.get("id", str(i)), "click", r.get("title", ""))
-                        st.markdown(f"[Click here to open]({url})")
-                        st.toast("Link click recorded")
-            with c2:
-                rid = r.get("id", str(i))
-                if st.button("Like", key=f"like_{rid}_{i}"):
+                    if st.button("Open Recipe", key=f"open_{rid}_{i}", use_container_width=True):
+                        log_interaction(user_id, rid, "click", r.get("title", ""))
+                        st.link_button("Go to recipe →", url)
+            with b2:
+                if st.button("Like", key=f"like_{rid}_{i}", use_container_width=True):
                     log_interaction(user_id, rid, "like", r.get("title", ""))
                     st.toast("Liked")
-                if st.button("Skip", key=f"skip_{rid}_{i}"):
+            with b3:
+                if st.button("Skip", key=f"skip_{rid}_{i}", use_container_width=True):
                     log_interaction(user_id, rid, "skip", r.get("title", ""))
                     st.toast("Skipped")
+
             st.divider()

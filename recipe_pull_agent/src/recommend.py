@@ -25,10 +25,16 @@ ALIASES = {
     "番茄": ["番茄", "西红柿"],
     "土豆": ["土豆", "马铃薯"],
     "青椒": ["青椒", "柿子椒", "彩椒"],
-    "猪肉": ["猪肉", "五花肉", "里脊", "肉末", "肉丝"],
+    "猪肉": ["猪肉", "五花肉", "里脊", "肉末", "肉丝", "肉片", "肉"],
+    "肉": ["肉", "猪肉", "五花肉", "里脊", "肉末", "肉丝", "肉片"],
     "鸡肉": ["鸡肉", "鸡腿", "鸡胸", "鸡翅"],
-    # add more as you discover mismatches
+    "虾": ["虾", "虾仁", "大虾", "基围虾", "明虾", "虾米"],
+    "虾滑": ["虾滑", "虾浆", "虾球"],
+    "羊肉": ["羊肉", "羊肉片", "羊腿", "羊排", "羊肉卷"],
+    "羊肉片": ["羊肉片", "羊肉"],
+    "四季豆": ["四季豆", "豆角", "芸豆"],
 }
+
 def normalize(text: str) -> str:
     """Light cleanup."""
     if not text:
@@ -46,10 +52,6 @@ def expand_ingredient(ing: str) -> List[str]:
             return [normalize(v) for v in variants]
     return [ing]
 def ingredients_match(user_ing: str, recipe_ing: str) -> bool:
-    """
-    Stricter matching using aliases + token-style check.
-    Avoids loose substring matches (e.g. 牛肉 vs 肥牛).
-    """
     user_variants = expand_ingredient(user_ing)
     r = normalize(recipe_ing)
 
@@ -59,14 +61,18 @@ def ingredients_match(user_ing: str, recipe_ing: str) -> bool:
     for u in user_variants:
         if not u:
             continue
+
         # Exact match
         if u == r:
             return True
-        # Contained, but only if lengths are close (token-like)
-        if u in r and len(r) - len(u) <= 2:
-            return True
-        if r in u and len(u) - len(r) <= 2:
-            return True
+
+        # Tight containment only (prevents "肉" matching "羊肉片")
+        if len(u) >= 2 and len(r) >= 2:
+            if u in r and len(r) - len(u) <= 1:
+                return True
+            if r in u and len(u) - len(r) <= 1:
+                return True
+
     return False
 
 def recommend_recipes(

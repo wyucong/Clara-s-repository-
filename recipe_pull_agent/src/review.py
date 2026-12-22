@@ -23,12 +23,14 @@ def format_candidates(candidates: List[Dict]) -> str:
     """Turn candidate recipes into a compact text block for the prompt."""
     lines = []
     for i, r in enumerate(candidates, 1):
-        ings = (r.get("ingredients") or "")[:250]
+        ings = (r.get("ingredients") or "")[:200]
+        steps_preview = (r.get("steps") or "")[:150]
         matched = ", ".join(r.get("matched_ingredients", []))
         lines.append(
             f"{i}. {r['title']}\n"
             f"   Matched: {matched}\n"
             f"   Ingredients: {ings}\n"
+            f"   Steps preview: {steps_preview}\n"
             f"   URL: {r['source_url']}"
         )
     return "\n\n".join(lines)
@@ -41,8 +43,9 @@ def llm_review_recipes(
     max_results: int = 5,
 ) -> List[Dict]:
     """
-    Ask Grok to review candidates against the user's taste profile
-    and return only the ones the user is likely to enjoy.
+    Ask Grok to review candidates against the user's taste profile.
+    Returns a mix of high-confidence and uncertain recommendations,
+    including estimated cook time.
     """
     if not candidates:
         return []
@@ -68,12 +71,18 @@ User currently has these ingredients:
 {', '.join(user_ingredients)}
 
 Below are candidate recipes that match some of the ingredients.
-Review them and return ONLY the recipes the user is likely to enjoy,
-ranked from best to worst (maximum {max_results}).
+
+Select a balanced set of recommendations:
+- About half should be recipes the user is MOST likely to enjoy (high confidence).
+- About half should be recipes you are NOT very sure about (interesting but uncertain fit).
+
+Return at most {max_results} recipes total, ranked with the highest-confidence ones first.
 
 For each selected recipe return:
 - title
-- reason (one short sentence why it fits the user)
+- reason (one short sentence)
+- confidence ("high" or "uncertain")
+- cook_time (estimated cooking time, e.g. "20 minutes", "45 minutes". If unknown, say "unknown")
 - url
 
 Return valid JSON in this exact format:
@@ -82,6 +91,8 @@ Return valid JSON in this exact format:
     {{
       "title": "...",
       "reason": "...",
+      "confidence": "high",
+      "cook_time": "30 minutes",
       "url": "..."
     }}
   ]
