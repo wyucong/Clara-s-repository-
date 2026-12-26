@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Faster scraper: collect recipes first, filter later with SQL.
-Target 900 recipes, extract rating & cooked when available.
+Target 2000 recipes, extract rating & cooked when available.
 """
 
 import time
@@ -12,8 +12,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from playwright_stealth import Stealth
 
-TARGET = 900
-# Always point to the database in the project root
+TARGET = 2000
 DB_PATH = "/Users/yucongweng/Clara-s-repository--1/recipe_pull_agent/xiachufang_recipes.db"
 BASE_URL = "https://www.xiachufang.com"
 DELAY = 2.5
@@ -121,7 +120,8 @@ def main():
                     "a[href*='/recipe/']",
                     "els => [...new Set(els.map(e => e.href.split('?')[0]))]"
                 )
-            except Exception:
+            except Exception as e:
+                print(f"Failed to extract links: {e}")
                 page_num += 1
                 continue
 
@@ -133,26 +133,33 @@ def main():
                     break
                 rid_match = re.search(r"/recipe/(\d+)", recipe_url)
                 if not rid_match:
+                    print(f"  Skip (bad url): {recipe_url}")
                     continue
                 rid = rid_match.group(1)
+
                 if already_have(conn, rid):
+                    print(f"  Skip (already have): {rid}")
                     continue
 
+                print(f"  Opening: {recipe_url}")
                 try:
                     page.goto(recipe_url, wait_until="domcontentloaded", timeout=30000)
                     time.sleep(DELAY)
-                except Exception:
+                except Exception as e:
+                    print(f"  Navigation failed: {e}")
                     continue
 
                 if "humancheck" in page.url:
-                    print("Captcha on recipe — solve it, then press Enter")
+                    print("  Captcha on recipe — solve it, then press Enter")
                     input()
 
                 try:
                     title = page.locator("h1").first.inner_text(timeout=4000).strip()
-                except Exception:
+                except Exception as e:
+                    print(f"  No title found: {e}")
                     continue
                 if not title:
+                    print("  Empty title, skipping")
                     continue
 
                 rating, cooked = parse_stats(page)
