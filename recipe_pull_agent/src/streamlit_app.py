@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-Streamlit recipe recommender – one-at-a-time interface
+Streamlit recipe recommender – one-at-a-time interface with cover images
 """
 
 import streamlit as st
 import json
 import os
+import requests
+from io import BytesIO
 from pathlib import Path
 from datetime import datetime
 import sys
@@ -16,7 +18,6 @@ sys.path.append(str(Path(__file__).parent))
 from recommend import recommend_recipes
 from review import llm_review_recipes
 
-# ---------- Paths ----------
 PROFILE_DIR = Path(__file__).resolve().parent.parent / "profiles"
 INTERACTION_DIR = Path(__file__).resolve().parent.parent / "interactions"
 PROFILE_DIR.mkdir(exist_ok=True)
@@ -27,7 +28,24 @@ client = OpenAI(
     base_url="https://api.x.ai/v1",
 )
 
-# ---------- Helpers ----------
+def show_cover(url, width=None):
+    """Load cover image with Referer so chuimg.com allows it."""
+    if not url:
+        return
+    try:
+        resp = requests.get(
+            url,
+            timeout=10,
+            headers={"Referer": "https://www.xiachufang.com/"}
+        )
+        if resp.status_code == 200:
+            if width:
+                st.image(BytesIO(resp.content), width=width)
+            else:
+                st.image(BytesIO(resp.content))
+    except Exception:
+        pass
+
 def load_profile(user_id: str) -> dict:
     path = PROFILE_DIR / f"{user_id}.json"
     if not path.exists():
@@ -50,7 +68,7 @@ def log_interaction(user_id: str, recipe_id: str, action: str, title: str = ""):
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-def update_taste_profile(user_id: str, max_interactions: int = 20) -> dict:
+def update_taste_profile(user_id: str, max_interactions: int = 30) -> dict:
     profile = load_profile(user_id)
     log_path = INTERACTION_DIR / f"{user_id}.jsonl"
     interactions = []
@@ -67,16 +85,28 @@ def update_taste_profile(user_id: str, max_interactions: int = 20) -> dict:
     interactions_text = "\n".join(
         f"- {i['action'].upper()}: {i.get('title', 'unknown')}" for i in interactions
     )
+
     prompt = f"""You maintain a concise user taste profile for a recipe app.
+
 Current profile:
 {json.dumps(profile, ensure_ascii=False, indent=2)}
-Recent interactions:
+
+Recent interactions (interpret with these strengths):
+- OPEN (direct open) = strong positive
+- SAVE then OPEN = weaker positive
+- SAVE only = even weaker positive
+- SKIP = negative
+
 {interactions_text}
+
 Rewrite the entire profile so it stays concise.
 - taste_summary: max 100 words
 - liked / disliked / cuisines / dietary: max 8 items each
-- Return ONLY valid JSON in the same schema.
+- Weight strong positive signals more heavily than weak ones.
+- Remove outdated or contradicted information.
+- Return ONLY valid JSON in the same schema (keep user_id).
 """
+
     try:
         response = client.chat.completions.create(
             model="grok-3",
@@ -119,23 +149,19 @@ st.markdown("""
     .recipe-box {
         background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
         border-radius: 16px;
-        padding: 2rem;
+        padding: 1.5rem;
         border: 1px solid #e9ecef;
         box-shadow: 0 4px 12px rgba(0,0,0,0.05);
         margin: 1.5rem 0;
     }
-    .stButton>button {
-        border-radius: 10px;
-        height: 3rem;
-        font-weight: 500;
-    }
+    .stButton>button { border-radius: 10px; height: 3rem; font-weight: 500; }
+    img { border-radius: 12px; }
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown('<p class="main-title">Recipe Recommender</p>', unsafe_allow_html=True)
 st.caption("Tell me what you have — I’ll suggest one recipe at a time")
 
-# Sidebar
 with st.sidebar:
     user_id = st.text_input("User ID", value="demo_user")
     if st.button("Update Taste", use_container_width=True):
@@ -148,10 +174,12 @@ if not user_id:
 
 profile = load_profile(user_id)
 
-# Search
 ingredients_text = st.text_input("Ingredients", placeholder="鸡蛋, 番茄, 土豆", label_visibility="collapsed")
-ingredients = [x.strip() for x in ingredients_text.replace("，", ",").split(",") if x.strip()]
-
+ingredients = [
+    x.strip() 
+    for x in ingredients_text.replace("，", ",").replace("、", ",").split(",") 
+    if x.strip()
+]
 use_llm = st.checkbox("AI taste review", value=True)
 
 if st.button("Find Recipes", type="primary", use_container_width=True):
@@ -162,14 +190,13 @@ if st.button("Find Recipes", type="primary", use_container_width=True):
             candidates = recommend_recipes(ingredients, min_match=1, limit=15)
         if use_llm and candidates:
             with st.spinner("Personalizing..."):
-                results = llm_review_recipes(ingredients, candidates, profile, max_results=8)
+                results = llm_review_recipes(ingredients, candidates, profile)
         else:
             results = candidates
         st.session_state.candidates = results
         st.session_state.current_index = 0
         st.rerun()
 
-# Current recipe
 candidates = st.session_state.candidates
 idx = st.session_state.current_index
 
@@ -178,30 +205,36 @@ if candidates and idx < len(candidates):
     url = r.get("url") or r.get("source_url")
     rid = r.get("id", str(idx))
     title = r.get("title", "Untitled")
+    cover = r.get("cover_url")
 
     st.markdown('<div class="recipe-box">', unsafe_allow_html=True)
+
+    if cover:
+        show_cover(cover)
+
     st.markdown(f"### {title}")
-    
+
+    # Meta line: cook time · calories · rating
     meta = []
-    if r.get("cook_time"):
+    if r.get("cook_time") and str(r.get("cook_time")).lower() != "unknown":
         meta.append(r["cook_time"])
+    if r.get("calories"):
+        meta.append(f"{r['calories']} kcal")
     if r.get("rating"):
         meta.append(f"★ {r['rating']}")
     if meta:
         st.caption(" · ".join(meta))
-    
+
     st.markdown("</div>", unsafe_allow_html=True)
 
-    # Three actions
     c1, c2, c3 = st.columns(3)
     with c1:
         if url:
             st.link_button("Open Recipe", url, use_container_width=True)
-            # Log on render is not ideal; we log when they interact otherwise
     with c2:
         if st.button("Save", use_container_width=True):
             log_interaction(user_id, rid, "save", title)
-            if r not in st.session_state.saved:
+            if not any(s.get("id") == rid or s.get("url") == url for s in st.session_state.saved):
                 st.session_state.saved.append(r)
             st.session_state.current_index += 1
             st.rerun()
@@ -211,9 +244,6 @@ if candidates and idx < len(candidates):
             st.session_state.current_index += 1
             st.rerun()
 
-    # Also log open via a hidden mechanism or note
-    # For true one-click open we use link_button; logging happens on Save/Skip
-    # Optional: add a small note
     st.caption(f"Recipe {idx + 1} of {len(candidates)}")
 
 elif candidates:
@@ -222,13 +252,16 @@ elif candidates:
         st.session_state.current_index = 0
         st.rerun()
 
-# Saved candidates section
 if st.session_state.saved:
     st.divider()
     st.subheader("Saved Candidates")
     for s in st.session_state.saved:
         surl = s.get("url") or s.get("source_url")
-        cols = st.columns([4, 1])
-        cols[0].write(s.get("title", "Untitled"))
+        cover = s.get("cover_url")
+        cols = st.columns([1, 3, 1])
+        with cols[0]:
+            if cover:
+                show_cover(cover, width=80)
+        cols[1].write(s.get("title", "Untitled"))
         if surl:
-            cols[1].link_button("Open", surl)
+            cols[2].link_button("Open", surl)

@@ -7,7 +7,6 @@ based on a list of ingredients the user has.
 import sqlite3
 from typing import List, Dict
 import re
-
 from pathlib import Path
 
 DB_PATH = str(Path(__file__).resolve().parent.parent / "xiachufang_recipes.db")
@@ -16,7 +15,7 @@ DB_PATH = str(Path(__file__).resolve().parent.parent / "xiachufang_recipes.db")
 MIN_RATING = 8.0
 MIN_COOKED = 50
 
-# Alias / synonym map (expand as needed)
+# Alias / synonym map
 ALIASES = {
     "牛肉": ["牛肉", "牛腩", "牛腱", "牛排", "牛里脊", "牛柳"],
     "肥牛": ["肥牛", "肥牛卷", "肥牛片"],
@@ -27,7 +26,11 @@ ALIASES = {
     "青椒": ["青椒", "柿子椒", "彩椒"],
     "猪肉": ["猪肉", "五花肉", "里脊", "肉末", "肉丝", "肉片", "肉"],
     "肉": ["肉", "猪肉", "五花肉", "里脊", "肉末", "肉丝", "肉片"],
-    "鸡肉": ["鸡肉", "鸡腿", "鸡胸", "鸡翅"],
+    # Chicken parts are now strictly separate
+    "鸡胸": ["鸡胸", "鸡胸肉", "鸡胸脯"],
+    "鸡翅": ["鸡翅", "鸡翅膀", "翅中", "翅根"],
+    "鸡腿": ["鸡腿", "鸡腿肉"],
+    "鸡肉": ["鸡肉"],   # only exact "鸡肉", not the parts
     "虾": ["虾", "虾仁", "大虾", "基围虾", "明虾", "虾米"],
     "虾滑": ["虾滑", "虾浆", "虾球"],
     "羊肉": ["羊肉", "羊肉片", "羊腿", "羊排", "羊肉卷"],
@@ -36,21 +39,19 @@ ALIASES = {
 }
 
 def normalize(text: str) -> str:
-    """Light cleanup."""
     if not text:
         return ""
     text = text.lower().strip()
-    # remove common quantity / unit words
     text = re.sub(r"\d+[gG克个只片块斤两]|适量|少许|一些", "", text)
     return text.strip()
 
 def expand_ingredient(ing: str) -> List[str]:
-    """Return list of acceptable variants for an ingredient."""
     ing = normalize(ing)
     for key, variants in ALIASES.items():
         if ing == key or ing in [normalize(v) for v in variants]:
             return [normalize(v) for v in variants]
     return [ing]
+
 def ingredients_match(user_ing: str, recipe_ing: str) -> bool:
     user_variants = expand_ingredient(user_ing)
     r = normalize(recipe_ing)
@@ -62,15 +63,16 @@ def ingredients_match(user_ing: str, recipe_ing: str) -> bool:
         if not u:
             continue
 
-        # Exact match
+        # Exact match only
         if u == r:
             return True
 
-        # Tight containment only (prevents "肉" matching "羊肉片")
+        # Very tight containment: extra characters <= 1 AND the shorter term is at least 2 chars
+        # This stops 鸡胸 matching 鸡翅
         if len(u) >= 2 and len(r) >= 2:
-            if u in r and len(r) - len(u) <= 1:
+            if u in r and (len(r) - len(u)) <= 1:
                 return True
-            if r in u and len(u) - len(r) <= 1:
+            if r in u and (len(u) - len(r)) <= 1:
                 return True
 
     return False
@@ -80,10 +82,6 @@ def recommend_recipes(
     min_match: int = 1,
     limit: int = 10
 ) -> List[Dict]:
-    """
-    Recommend high-quality recipes that match the user's ingredients.
-    Only considers recipes with rating >= 8 and cooked_count >= 50.
-    """
     if not user_ingredients:
         return []
 
@@ -93,10 +91,9 @@ def recommend_recipes(
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
 
-    # Quality filter in SQL
     cur.execute("""
         SELECT id, title, author, rating, cooked_count,
-               ingredients, steps, source_url
+               ingredients, steps, source_url, cover_url, cook_time, calories
         FROM recipes
         WHERE ingredients IS NOT NULL 
           AND ingredients != ''
@@ -131,13 +128,29 @@ def recommend_recipes(
                 "rating": row["rating"],
                 "cooked_count": row["cooked_count"],
                 "source_url": row["source_url"],
+                "cover_url": row["cover_url"],
                 "ingredients": row["ingredients"],
                 "steps": row["steps"],
                 "matched_ingredients": list(set(matched)),
                 "match_count": match_count,
                 "score": round(score, 2),
+                "cook_time": row["cook_time"],
+                "calories": row["calories"],
             })
 
+    # Deduplicate by title – keep higher score, then higher rating
+    seen = {}
+    for r in results:
+        title = r["title"]
+        if title not in seen:
+            seen[title] = r
+        else:
+            existing = seen[title]
+            if (r["score"] > existing["score"] or
+                (r["score"] == existing["score"] and (r.get("rating") or 0) > (existing.get("rating") or 0))):
+                seen[title] = r
+
+    results = list(seen.values())
     results.sort(key=lambda x: x["score"], reverse=True)
     return results[:limit]
 
@@ -151,7 +164,6 @@ def print_recommendations(recs: List[Dict]):
         print(f"   URL: {r['source_url']}")
         print()
 
-# ---------------- Example ----------------
 if __name__ == "__main__":
     my_ingredients = ["牛肉", "土豆", "五花肉"]
     recommendations = recommend_recipes(my_ingredients, min_match=1, limit=8)
